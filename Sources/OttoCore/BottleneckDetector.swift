@@ -203,6 +203,8 @@ public final class BottleneckDetector: @unchecked Sendable {
             let totalCPU = sortedProcs.reduce(0.0) { $0 + $1.cpuPercent }
             let totalMem = sortedProcs.reduce(0.0) { $0 + $1.memoryMB }
             let oldestStart = sortedProcs.map(\.startTime).min() ?? now
+            let listeningPorts = Array(Set(sortedProcs.flatMap(\.listeningPorts))).sorted()
+            let isPaused = !sortedProcs.isEmpty && sortedProcs.allSatisfy(\.isPaused)
 
             let groupPIDs = Set(sortedProcs.map(\.pid))
             let normalizedOuter = origin.outerBundlePath.map(Self.normalizePath)
@@ -230,17 +232,30 @@ public final class BottleneckDetector: @unchecked Sendable {
                 && allDetachedFromExternalParent
                 && !allManagedExtensionsOrLoginItems
 
+            let isDetachedDevPortHolder = !listeningPorts.isEmpty
+                && allDetachedFromExternalParent
+                && Self.isKnownDevRuntime(processes: sortedProcs)
+
             let kind: BottleneckKind = isClosedResidual ? .closedAppResidual : .windowlessBackground
             let exceedsThreshold: Bool
             let requiredStrikes: Int
 
-            switch kind {
-            case .closedAppResidual:
-                exceedsThreshold = (totalCPU >= 5.0) || (totalMem >= 150.0)
+            if isPaused {
+                // Keep paused groups visible at 0% CPU so the user can resume or quit them
+                exceedsThreshold = true
+                requiredStrikes = 1
+            } else if isDetachedDevPortHolder {
+                exceedsThreshold = (totalCPU >= 1.0) || (totalMem >= 60.0)
                 requiredStrikes = 2
-            case .windowlessBackground:
-                exceedsThreshold = (totalCPU >= 35.0) || (totalMem >= 600.0 && totalCPU >= 1.0)
-                requiredStrikes = 3
+            } else {
+                switch kind {
+                case .closedAppResidual:
+                    exceedsThreshold = (totalCPU >= 5.0) || (totalMem >= 150.0)
+                    requiredStrikes = 2
+                case .windowlessBackground:
+                    exceedsThreshold = (totalCPU >= 35.0) || (totalMem >= 600.0 && totalCPU >= 1.0)
+                    requiredStrikes = 3
+                }
             }
 
             var state = historyByGroup[groupID] ?? GroupHistory()
@@ -251,7 +266,7 @@ public final class BottleneckDetector: @unchecked Sendable {
                 state.consecutiveStrikes = 0
             }
 
-            if totalCPU >= notificationCPUThreshold {
+            if !isPaused && totalCPU >= notificationCPUThreshold {
                 if state.highCPUSince == nil {
                     state.highCPUSince = now
                 }
@@ -267,7 +282,11 @@ public final class BottleneckDetector: @unchecked Sendable {
             }
 
             let count = sortedProcs.count
-            let subtitle = kind == .closedAppResidual ? strings.subtitleClosedApp : strings.subtitleBackground
+            let subtitle = strings.groupSubtitle(
+                kind: kind,
+                listeningPorts: listeningPorts,
+                isPaused: isPaused
+            )
             let explanation = strings.explanation(
                 name: origin.displayName,
                 kind: kind,
@@ -284,7 +303,9 @@ public final class BottleneckDetector: @unchecked Sendable {
                 processes: sortedProcs,
                 oldestStartTime: oldestStart,
                 subtitle: subtitle,
-                explanation: explanation
+                explanation: explanation,
+                listeningPorts: listeningPorts,
+                isPaused: isPaused
             )
             flaggedGroups.append(group)
 
@@ -320,6 +341,21 @@ public final class BottleneckDetector: @unchecked Sendable {
         )
 
         return EvaluationOutput(snapshot: snapshot, newlyNotifiableGroups: newlyNotifiable)
+    }
+
+    private static let knownDevRuntimeNames: Set<String> = [
+        "node", "bun", "deno", "python", "python3", "ruby", "php", "go", "java",
+        "uvicorn", "gunicorn", "vite", "esbuild", "next-server", "tsx", "ts-node",
+        "chromium", "chrome-headless-shell", "playwright", "cargo", "beam.smp"
+    ]
+
+    private static func isKnownDevRuntime(processes: [ProcessSample]) -> Bool {
+        processes.contains { proc in
+            let lower = proc.processName.lowercased()
+            if knownDevRuntimeNames.contains(lower) { return true }
+            if lower.hasPrefix("python3.") { return true }
+            return false
+        }
     }
 
     private static func normalizePath(_ path: String) -> String {

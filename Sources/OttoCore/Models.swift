@@ -11,6 +11,8 @@ public struct ProcessSample: Sendable, Equatable {
     public let startTime: Date
     public let startTimeSeconds: Int64
     public let startTimeMicroseconds: Int64
+    public let listeningPorts: [UInt16]
+    public let isPaused: Bool
 
     public init(
         pid: Int32,
@@ -22,7 +24,9 @@ public struct ProcessSample: Sendable, Equatable {
         memoryMB: Double,
         startTime: Date,
         startTimeSeconds: Int64? = nil,
-        startTimeMicroseconds: Int64 = 0
+        startTimeMicroseconds: Int64 = 0,
+        listeningPorts: [UInt16] = [],
+        isPaused: Bool = false
     ) {
         self.pid = pid
         self.ppid = ppid
@@ -34,6 +38,8 @@ public struct ProcessSample: Sendable, Equatable {
         self.startTime = startTime
         self.startTimeSeconds = startTimeSeconds ?? Int64(startTime.timeIntervalSince1970)
         self.startTimeMicroseconds = startTimeMicroseconds
+        self.listeningPorts = listeningPorts
+        self.isPaused = isPaused
     }
 }
 
@@ -75,6 +81,8 @@ public struct BottleneckGroup: Identifiable, Sendable, Equatable {
     public let oldestStartTime: Date
     public let subtitle: String
     public let explanation: String
+    public let listeningPorts: [UInt16]
+    public let isPaused: Bool
 
     public init(
         id: String,
@@ -86,7 +94,9 @@ public struct BottleneckGroup: Identifiable, Sendable, Equatable {
         processes: [ProcessSample],
         oldestStartTime: Date,
         subtitle: String,
-        explanation: String
+        explanation: String,
+        listeningPorts: [UInt16] = [],
+        isPaused: Bool = false
     ) {
         self.id = id
         self.displayName = displayName
@@ -98,6 +108,8 @@ public struct BottleneckGroup: Identifiable, Sendable, Equatable {
         self.oldestStartTime = oldestStartTime
         self.subtitle = subtitle
         self.explanation = explanation
+        self.listeningPorts = listeningPorts
+        self.isPaused = isPaused
     }
 }
 
@@ -153,5 +165,15 @@ public struct CleanupResult: Sendable, Equatable {
         self.skippedPIDs = skippedPIDs
         self.freedCPUPercent = freedCPUPercent
         self.freedMemoryMB = freedMemoryMB
+    }
+}
+
+public struct PauseResumeResult: Sendable, Equatable {
+    public let affectedPIDs: [Int32]
+    public let skippedPIDs: [Int32]
+
+    public init(affectedPIDs: [Int32], skippedPIDs: [Int32] = []) {
+        self.affectedPIDs = affectedPIDs
+        self.skippedPIDs = skippedPIDs
     }
 }

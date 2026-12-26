@@ -211,7 +211,9 @@ struct MenuBarPopoverView: View {
 
     private func processRow(for group: BottleneckGroup) -> some View {
         let sharePct = viewModel.macSharePercent(for: group)
-        let pctColor = group.kind == .closedAppResidual ? StatsTheme.red : StatsTheme.orange
+        let pctColor: Color = group.isPaused
+            ? StatsTheme.textMuted
+            : (group.kind == .closedAppResidual ? StatsTheme.red : StatsTheme.orange)
         let isExpanded = viewModel.expandedGroupIDs.contains(group.id)
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -248,6 +250,9 @@ struct MenuBarPopoverView: View {
                             viewModel.toggleExpanded(group.id)
                         }
                     }
+                    Button(group.isPaused ? strings.resumeAction : strings.pauseAction) {
+                        viewModel.togglePause(group)
+                    }
                     Divider()
                     Button(strings.ignoreAppAction(name: group.displayName)) {
                         viewModel.ignoreApp(group)
@@ -271,7 +276,10 @@ struct MenuBarPopoverView: View {
                             Text(proc.processName)
                                 .lineLimit(1)
                             Spacer()
-                            Text("PID \(proc.pid) · \(String(format: "%.0f%%", proc.cpuPercent))")
+                            let portSuffix = proc.listeningPorts.isEmpty
+                                ? ""
+                                : " · " + proc.listeningPorts.prefix(2).map { ":\($0)" }.joined(separator: ",")
+                            Text("PID \(proc.pid)\(portSuffix) · \(String(format: "%.0f%%", proc.cpuPercent))")
                                 .monospacedDigit()
                         }
                         .font(.system(size: 10, design: .monospaced))

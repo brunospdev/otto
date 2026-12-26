@@ -46,7 +46,9 @@ open /Applications/Otto.app
 
 ## Highlights
 
-- **100% Native Swift & SwiftUI** — No Electron, no background daemons, no shelling out to `ps`. Reads process metrics directly from Darwin's `<libproc.h>` kernel API.
+- **100% Native Swift & SwiftUI** — No Electron, no background daemons, no shelling out to `ps` or `lsof`. Reads process metrics and listening TCP ports directly from Darwin's `<libproc.h>` kernel API.
+- **Dev & AI-Agent Port Detection** — Uses `PROC_PIDFDSOCKETINFO` to spot detached `node`, `python`, `vite`, `bun`, and headless browser servers still holding local ports (`:3000`, `:5173`, `:8080`) after a terminal or AI agent exits.
+- **Pause & Resume (`SIGSTOP` / `SIGCONT`)** — Freeze a runaway background process to `0%` CPU from the `⋯` menu without losing state, and resume it whenever you need it back.
 - **Smart Grouping (including `AppTranslocation`)** — Groups scattered helper binaries (`Helper`, `Renderer`, `chrome_crashpad_handler`) back to their parent `.app`, even after a mounted DMG/translocation path disappears.
 - **Zero System-Risk Defaults** — Permanently protects macOS system paths (`/System`, `/usr`, `/bin`, `/sbin`, `/Library/Apple`, `/var/db`), apps open in your Dock, and macOS app extensions (`.appex` / `LoginItems` / `XPCServices`).
 - **Safe Two-Stage Termination** — Sends `SIGTERM` first, waits `1.2s`, re-verifies process identity (`UID` + `pbi_start_tvsec` + `pbi_start_tvusec`) to prevent PID-reuse races, and escalates to `SIGKILL` only for stuck survivors.

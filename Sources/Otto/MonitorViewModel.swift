@@ -118,6 +118,29 @@ final class MonitorViewModel: NSObject, ObservableObject {
         }
     }
 
+    func togglePause(_ group: BottleneckGroup) {
+        guard !isTerminating else { return }
+        let result = group.isPaused
+            ? terminator.resume(group: group)
+            : terminator.pause(group: group)
+
+        if !result.affectedPIDs.isEmpty {
+            lastFeedbackMessage = group.isPaused
+                ? strings.resumedFeedback(name: group.displayName)
+                : strings.pausedFeedback(name: group.displayName)
+            if !group.isPaused {
+                clearDeliveredNotifications(for: [group.id])
+            }
+        } else if !result.skippedPIDs.isEmpty {
+            lastFeedbackMessage = strings.cleanupFailedFeedback
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            self.performSinglePoll()
+        }
+    }
+
     func ignoreApp(_ group: BottleneckGroup) {
         leaveAloneStore.add(group.displayName)
         ignoredApps = leaveAloneStore.allEntries()

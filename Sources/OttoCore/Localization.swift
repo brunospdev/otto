@@ -68,6 +68,30 @@ public struct OttoStrings: Sendable, Equatable {
     // MARK: - Bottleneck subtitles & explanations
     public var subtitleClosedApp: String { isPT ? "App já fechado" : "App closed" }
     public var subtitleBackground: String { isPT ? "Em 2º plano" : "In background" }
+    public var subtitlePaused: String { isPT ? "Pausado" : "Paused" }
+
+    public func subtitlePorts(_ ports: [UInt16]) -> String {
+        guard !ports.isEmpty else { return subtitleBackground }
+        if ports.count == 1 {
+            return isPT ? "Porta :\(ports[0])" : "Port :\(ports[0])"
+        }
+        let shown = ports.prefix(2).map { ":\($0)" }.joined(separator: ", ")
+        let extra = ports.count > 2 ? " +\(ports.count - 2)" : ""
+        return isPT ? "Portas \(shown)\(extra)" : "Ports \(shown)\(extra)"
+    }
+
+    public func groupSubtitle(kind: BottleneckKind, listeningPorts: [UInt16], isPaused: Bool) -> String {
+        if isPaused {
+            if !listeningPorts.isEmpty {
+                return "\(subtitlePaused) · \(subtitlePorts(listeningPorts))"
+            }
+            return subtitlePaused
+        }
+        if !listeningPorts.isEmpty {
+            return subtitlePorts(listeningPorts)
+        }
+        return kind == .closedAppResidual ? subtitleClosedApp : subtitleBackground
+    }
 
     public func explanation(name: String, kind: BottleneckKind, processCount: Int) -> String {
         switch kind {
@@ -101,8 +125,16 @@ public struct OttoStrings: Sendable, Equatable {
     public func showProcessesAction(count: Int) -> String {
         isPT ? "Ver processos (\(count))" : "Show processes (\(count))"
     }
+    public var pauseAction: String { isPT ? "Pausar" : "Pause" }
+    public var resumeAction: String { isPT ? "Retomar" : "Resume" }
     public func ignoreAppAction(name: String) -> String {
         isPT ? "Ignorar \(name)" : "Ignore \(name)"
+    }
+    public func pausedFeedback(name: String) -> String {
+        isPT ? "\(name) pausado (0% CPU)" : "Paused \(name) (0% CPU)"
+    }
+    public func resumedFeedback(name: String) -> String {
+        isPT ? "\(name) retomado" : "Resumed \(name)"
     }
     public func ignoredToast(name: String) -> String {
         isPT ? "\(name) ignorado." : "Ignored \(name)."

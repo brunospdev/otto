@@ -174,6 +174,40 @@ struct OttoTestsMain {
             try assertTrue(LibprocSampler.logicalCPUCount() >= 2)
         }
 
+        expect("live LibprocSampler.listeningTCPPorts detects real bound TCP LISTEN socket on current process") {
+            let sock = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+            try assertTrue(sock >= 0, "Failed to create socket")
+            defer { Darwin.close(sock) }
+
+            var addr = sockaddr_in()
+            addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            addr.sin_family = sa_family_t(AF_INET)
+            addr.sin_port = 0
+            addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+            let bindRes = withUnsafePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            try assertEqual(bindRes, 0)
+            try assertEqual(Darwin.listen(sock, 1), 0)
+
+            var boundAddr = sockaddr_in()
+            var boundLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let nameRes = withUnsafeMutablePointer(to: &boundAddr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.getsockname(sock, $0, &boundLen)
+                }
+            }
+            try assertEqual(nameRes, 0)
+            let expectedPort = UInt16(bigEndian: boundAddr.sin_port)
+            try assertTrue(expectedPort > 0)
+
+            let ports = LibprocSampler.listeningTCPPorts(pid: getpid())
+            try assertTrue(ports.contains(expectedPort), "Expected \(ports) to contain \(expectedPort)")
+        }
+
         // 3. Detector & localization (PT-BR / EN)
         expect("OttoLanguage detects Portuguese for pt-* locales and English otherwise") {
             try assertEqual(OttoLanguage.detect(preferredLanguages: ["pt-BR", "en-US"]), .portuguese)
@@ -236,6 +270,48 @@ struct OttoTestsMain {
             try assertEqual(out3.newlyNotifiableGroups.count, 1)
             let out4 = detectorPT.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(26))
             try assertEqual(out4.newlyNotifiableGroups.count, 0)
+        }
+
+        expect("flags detached dev server holding TCP port (:3000) with localized port subtitle") {
+            let suiteName = "test.otto.devport.\(UUID().uuidString)"
+            let suite = UserDefaults(suiteName: suiteName)!
+            defer { suite.removePersistentDomain(forName: suiteName) }
+
+            let detectorPT = BottleneckDetector(leaveAloneStore: LeaveAloneStore(defaults: suite), language: .portuguese)
+            let detectorEN = BottleneckDetector(leaveAloneStore: LeaveAloneStore(defaults: suite), language: .english)
+            let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+            let nodeServer = [
+                ProcessSample(pid: 8801, ppid: 1, uid: 501, executablePath: "/opt/homebrew/bin/node", processName: "node", cpuPercent: 0.4, memoryMB: 140.0, startTime: t0, listeningPorts: [3000])
+            ]
+
+            _ = detectorPT.evaluate(samples: nodeServer, runningApps: [], logicalCores: 8, now: t0)
+            let outPT = detectorPT.evaluate(samples: nodeServer, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(5))
+            try assertEqual(outPT.snapshot.groups.count, 1)
+            try assertEqual(outPT.snapshot.groups[0].listeningPorts, [3000])
+            try assertEqual(outPT.snapshot.groups[0].subtitle, "Porta :3000")
+
+            _ = detectorEN.evaluate(samples: nodeServer, runningApps: [], logicalCores: 8, now: t0)
+            let outEN = detectorEN.evaluate(samples: nodeServer, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(5))
+            try assertEqual(outEN.snapshot.groups.count, 1)
+            try assertEqual(outEN.snapshot.groups[0].subtitle, "Port :3000")
+        }
+
+        expect("keeps paused group visible even at 0% CPU so user can resume or quit") {
+            let suiteName = "test.otto.paused.\(UUID().uuidString)"
+            let suite = UserDefaults(suiteName: suiteName)!
+            defer { suite.removePersistentDomain(forName: suiteName) }
+
+            let detectorPT = BottleneckDetector(leaveAloneStore: LeaveAloneStore(defaults: suite), language: .portuguese)
+            let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+            let pausedProc = [
+                ProcessSample(pid: 8802, ppid: 1, uid: 501, executablePath: "/Applications/Heavy.app/Contents/MacOS/Heavy", processName: "Heavy", cpuPercent: 0.0, memoryMB: 45.0, startTime: t0, isPaused: true)
+            ]
+
+            let out = detectorPT.evaluate(samples: pausedProc, runningApps: [], logicalCores: 8, now: t0)
+            try assertEqual(out.snapshot.groups.count, 1)
+            try assertEqual(out.snapshot.groups[0].isPaused, true)
+            try assertEqual(out.snapshot.groups[0].subtitle, "Pausado")
         }
 
         expect("nested helpers of an open Dock app count toward openAppsShareOfMac and never flag") {
@@ -393,6 +469,36 @@ struct OttoTestsMain {
             try assertEqual(rec.signals, [SIGTERM])
             try assertEqual(res.terminatedPIDs.count, 0)
             try assertEqual(res.skippedPIDs, [4244])
+        }
+
+        await expectAsync("security: ProcessTerminator.pause and resume enforce TOCTOU identity verification") {
+            final class SigRec: @unchecked Sendable {
+                private let lock = NSLock()
+                var signals: [Int32] = []
+                func record(_ sig: Int32) { lock.lock(); signals.append(sig); lock.unlock() }
+            }
+            let rec = SigRec()
+            let sample = ProcessSample(pid: 4245, ppid: 1, uid: getuid(), executablePath: "/Applications/Heavy.app/Contents/MacOS/Heavy", processName: "Heavy", cpuPercent: 75, memoryMB: 200, startTime: Date(timeIntervalSince1970: 1_700_000_000), startTimeSeconds: 1_700_000_000, startTimeMicroseconds: 555)
+            let group = BottleneckGroup(id: "app:heavy", displayName: "Heavy", outerBundlePath: "/Applications/Heavy.app", kind: .windowlessBackground, totalCPUPercent: 75, totalMemoryMB: 200, processes: [sample], oldestStartTime: sample.startTime, subtitle: "In background", explanation: "Heavy")
+
+            let rejectingTerminator = ProcessTerminator(
+                identityVerifier: { _, _, _, _ in false },
+                signalSender: { _, sig in rec.record(sig); return 0 }
+            )
+            let rejected = rejectingTerminator.pause(group: group)
+            try assertEqual(rejected.affectedPIDs.count, 0)
+            try assertEqual(rejected.skippedPIDs, [4245])
+            try assertEqual(rec.signals.count, 0)
+
+            let acceptingTerminator = ProcessTerminator(
+                identityVerifier: { _, _, _, usec in usec == 555 },
+                signalSender: { _, sig in rec.record(sig); return 0 }
+            )
+            let paused = acceptingTerminator.pause(group: group)
+            let resumed = acceptingTerminator.resume(group: group)
+            try assertEqual(paused.affectedPIDs, [4245])
+            try assertEqual(resumed.affectedPIDs, [4245])
+            try assertEqual(rec.signals, [SIGSTOP, SIGCONT])
         }
 
         await expectAsync("ProcessTerminator counts only actually cleaned PIDs when signal fails with EPERM") {

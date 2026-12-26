@@ -61,6 +61,9 @@ public struct ProcessTerminator: Sendable {
                 skippedPIDs.insert(pid)
                 continue
             }
+            if sample.isPaused {
+                _ = signalSender(pid, SIGCONT)
+            }
             if signalSender(pid, SIGTERM) == 0 {
                 potentiallyAlive.append(pid)
             } else if errno == ESRCH {
@@ -102,6 +105,40 @@ public struct ProcessTerminator: Sendable {
             freedCPUPercent: freedCPU,
             freedMemoryMB: freedMem
         )
+    }
+
+    public func pause(group: BottleneckGroup) -> PauseResumeResult {
+        sendVerifiedSignal(SIGSTOP, to: group)
+    }
+
+    public func resume(group: BottleneckGroup) -> PauseResumeResult {
+        sendVerifiedSignal(SIGCONT, to: group)
+    }
+
+    private func sendVerifiedSignal(_ signal: Int32, to group: BottleneckGroup) -> PauseResumeResult {
+        let selfPID = getpid()
+        let currentUID = getuid()
+        var affected: [Int32] = []
+        var skipped: [Int32] = []
+
+        for sample in group.processes {
+            let pid = sample.pid
+            guard pid > 1, pid != selfPID, sample.uid == currentUID else {
+                skipped.append(pid)
+                continue
+            }
+            guard identityVerifier(pid, sample.uid, sample.startTimeSeconds, sample.startTimeMicroseconds) else {
+                skipped.append(pid)
+                continue
+            }
+            if signalSender(pid, signal) == 0 {
+                affected.append(pid)
+            } else {
+                skipped.append(pid)
+            }
+        }
+
+        return PauseResumeResult(affectedPIDs: affected.sorted(), skippedPIDs: skipped.sorted())
     }
 
     public static func verifyLiveProcessIdentity(
