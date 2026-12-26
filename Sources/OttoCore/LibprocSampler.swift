@@ -10,6 +10,7 @@ public struct RawTaskReading: Sendable {
     public let totalCPUNanoseconds: UInt64
     public let residentBytes: UInt64
     public let startTimeSeconds: Int64
+    public let startTimeMicroseconds: Int64
 
     public init(
         pid: Int32,
@@ -19,7 +20,8 @@ public struct RawTaskReading: Sendable {
         processName: String,
         totalCPUNanoseconds: UInt64,
         residentBytes: UInt64,
-        startTimeSeconds: Int64
+        startTimeSeconds: Int64,
+        startTimeMicroseconds: Int64 = 0
     ) {
         self.pid = pid
         self.ppid = ppid
@@ -29,6 +31,7 @@ public struct RawTaskReading: Sendable {
         self.totalCPUNanoseconds = totalCPUNanoseconds
         self.residentBytes = residentBytes
         self.startTimeSeconds = startTimeSeconds
+        self.startTimeMicroseconds = startTimeMicroseconds
     }
 }
 
@@ -36,6 +39,7 @@ public struct CPUDeltaTracker: Sendable {
     private struct PIDKey: Hashable, Sendable {
         let pid: Int32
         let startTimeSeconds: Int64
+        let startTimeMicroseconds: Int64
     }
 
     private struct PreviousPoint: Sendable {
@@ -58,7 +62,11 @@ public struct CPUDeltaTracker: Sendable {
         results.reserveCapacity(readings.count)
 
         for reading in readings {
-            let key = PIDKey(pid: reading.pid, startTimeSeconds: reading.startTimeSeconds)
+            let key = PIDKey(
+                pid: reading.pid,
+                startTimeSeconds: reading.startTimeSeconds,
+                startTimeMicroseconds: reading.startTimeMicroseconds
+            )
             var cpuPercent: Double = 0.0
 
             if let prev = history[key],
@@ -87,7 +95,8 @@ public struct CPUDeltaTracker: Sendable {
                     cpuPercent: max(0.0, cpuPercent),
                     memoryMB: max(0.0, memMB),
                     startTime: Date(timeIntervalSince1970: TimeInterval(reading.startTimeSeconds)),
-                    startTimeSeconds: reading.startTimeSeconds
+                    startTimeSeconds: reading.startTimeSeconds,
+                    startTimeMicroseconds: reading.startTimeMicroseconds
                 )
             )
         }
@@ -201,7 +210,8 @@ public final class LibprocSampler: @unchecked Sendable {
                     processName: rawName,
                     totalCPUNanoseconds: totalCPUNs,
                     residentBytes: taskInfo.pti_resident_size,
-                    startTimeSeconds: Int64(bsdInfo.pbi_start_tvsec)
+                    startTimeSeconds: Int64(bsdInfo.pbi_start_tvsec),
+                    startTimeMicroseconds: Int64(bsdInfo.pbi_start_tvusec)
                 )
             )
         }

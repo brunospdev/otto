@@ -25,6 +25,8 @@ struct MenuBarPopoverView: View {
 
     // MARK: - Top Bar (Stats style: centered title + subtle icons)
 
+    private let strings = OttoStrings.current
+
     private var topBar: some View {
         HStack {
             Button {
@@ -37,7 +39,7 @@ struct MenuBarPopoverView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("r", modifiers: .command)
-            .help("Atualizar agora (⌘R)")
+            .help(strings.refreshTooltip)
 
             Spacer()
 
@@ -59,7 +61,7 @@ struct MenuBarPopoverView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(",", modifiers: .command)
-            .help("Ajustes (⌘,)")
+            .help(strings.settingsTooltip)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -86,9 +88,9 @@ struct MenuBarPopoverView: View {
                 .padding(.leading, 6)
 
                 VStack(spacing: 6) {
-                    metricRow(color: StatsTheme.red, label: "Em 2º plano:", value: "\(hiddenPct)%")
-                    metricRow(color: StatsTheme.cyan, label: "Apps abertos:", value: "\(openPct)%")
-                    metricRow(color: nil, label: "Livre:", value: "\(freePct)%")
+                    metricRow(color: StatsTheme.red, label: strings.backgroundMetricLabel, value: "\(hiddenPct)%")
+                    metricRow(color: StatsTheme.cyan, label: strings.openAppsMetricLabel, value: "\(openPct)%")
+                    metricRow(color: nil, label: strings.freeMetricLabel, value: "\(freePct)%")
                 }
             }
         }
@@ -117,11 +119,11 @@ struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: 9) {
             if let ignored = viewModel.recentlyIgnoredApp {
                 HStack(spacing: 8) {
-                    Text("\(ignored) ignorado.")
+                    Text(strings.ignoredToast(name: ignored))
                         .font(.system(size: 11))
                         .foregroundStyle(StatsTheme.textPrimary)
                     Spacer()
-                    Button("Desfazer") {
+                    Button(strings.undoButton) {
                         viewModel.undoRecentIgnore()
                     }
                     .buttonStyle(.plain)
@@ -157,10 +159,10 @@ struct MenuBarPopoverView: View {
 
             if viewModel.snapshot.groups.isEmpty {
                 VStack(spacing: 3) {
-                    Text("Nada pesando em 2º plano")
+                    Text(strings.emptyStateTitle)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(StatsTheme.textPrimary)
-                    Text("Só os seus apps abertos estão usando o Mac.")
+                    Text(strings.emptyStateSubtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(StatsTheme.textSecondary)
                 }
@@ -176,7 +178,7 @@ struct MenuBarPopoverView: View {
                         .strokeBorder(StatsTheme.insetBorder, lineWidth: 1)
                 )
             } else {
-                Text("Pesando sem janela aberta")
+                Text(strings.listSectionTitle)
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(StatsTheme.textPrimary)
 
@@ -194,8 +196,8 @@ struct MenuBarPopoverView: View {
                     viewModel.terminateAll()
                 } label: {
                     Text(viewModel.isTerminating
-                         ? "Encerrando..."
-                         : (totalCount == 1 ? "Encerrar" : "Encerrar todos (\(totalCount))"))
+                         ? strings.terminatingButton
+                         : strings.terminateAllButton(count: totalCount))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(StatsCompactButtonStyle(primaryCyan: true))
@@ -234,20 +236,20 @@ struct MenuBarPopoverView: View {
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(pctColor)
 
-                Button("Encerrar") {
+                Button(strings.terminateButton) {
                     viewModel.terminateGroup(group)
                 }
                 .buttonStyle(StatsCompactButtonStyle())
                 .disabled(viewModel.isTerminating)
 
                 Menu {
-                    Button(isExpanded ? "Ocultar detalhes" : "Ver processos (\(group.processes.count))") {
+                    Button(isExpanded ? strings.hideDetailsAction : strings.showProcessesAction(count: group.processes.count)) {
                         withAnimation(.easeInOut(duration: 0.14)) {
                             viewModel.toggleExpanded(group.id)
                         }
                     }
                     Divider()
-                    Button("Ignorar \(group.displayName)") {
+                    Button(strings.ignoreAppAction(name: group.displayName)) {
                         viewModel.ignoreApp(group)
                     }
                 } label: {
@@ -259,7 +261,7 @@ struct MenuBarPopoverView: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Mais opções")
+                .help(strings.moreOptionsTooltip)
             }
 
             if isExpanded {
@@ -317,7 +319,7 @@ struct MenuBarPopoverView: View {
     private var settingsSection: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
-                Text("Avisar sobre gargalos")
+                Text(strings.alertsToggleLabel)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(StatsTheme.textPrimary)
                 Spacer()
@@ -328,7 +330,7 @@ struct MenuBarPopoverView: View {
             }
 
             HStack {
-                Text("Iniciar com o Mac")
+                Text(strings.launchAtLoginLabel)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(StatsTheme.textPrimary)
                 Spacer()
@@ -342,11 +344,11 @@ struct MenuBarPopoverView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Apps ignorados (\(viewModel.ignoredApps.count))")
+                    Text(strings.ignoredAppsHeader(count: viewModel.ignoredApps.count))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(StatsTheme.textPrimary)
                     Spacer()
-                    Button("Restaurar") {
+                    Button(strings.restoreDefaultsButton) {
                         viewModel.restoreDefaultIgnoredApps()
                     }
                     .buttonStyle(.plain)
@@ -355,7 +357,7 @@ struct MenuBarPopoverView: View {
                 }
 
                 if viewModel.ignoredApps.isEmpty {
-                    Text("Nenhum app ignorado.")
+                    Text(strings.noIgnoredAppsLabel)
                         .font(.system(size: 11))
                         .foregroundStyle(StatsTheme.textSecondary)
                 } else {
@@ -366,7 +368,7 @@ struct MenuBarPopoverView: View {
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(StatsTheme.textSecondary)
                                 Spacer()
-                                Button("Remover") {
+                                Button(strings.removeButton) {
                                     viewModel.removeIgnoredApp(name)
                                 }
                                 .buttonStyle(.plain)
@@ -386,7 +388,7 @@ struct MenuBarPopoverView: View {
             Rectangle().fill(StatsTheme.divider).frame(height: 1)
 
             HStack {
-                Button("Voltar") {
+                Button(strings.backButton) {
                     viewModel.showingSettings = false
                 }
                 .buttonStyle(StatsCompactButtonStyle())
@@ -394,7 +396,7 @@ struct MenuBarPopoverView: View {
 
                 Spacer()
 
-                Button("Sair do Otto") {
+                Button(strings.quitOttoButton) {
                     NSApplication.shared.terminate(nil)
                 }
                 .buttonStyle(.plain)

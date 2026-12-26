@@ -174,13 +174,41 @@ struct OttoTestsMain {
             try assertTrue(LibprocSampler.logicalCPUCount() >= 2)
         }
 
-        // 3. Detector & plain PT-BR copy
-        expect("flags closed OpenBot residual after 2 polls with plain PT-BR copy (no orphan jargon) and notifies once after 20s") {
+        // 3. Detector & localization (PT-BR / EN)
+        expect("OttoLanguage detects Portuguese for pt-* locales and English otherwise") {
+            try assertEqual(OttoLanguage.detect(preferredLanguages: ["pt-BR", "en-US"]), .portuguese)
+            try assertEqual(OttoLanguage.detect(preferredLanguages: ["pt-PT"]), .portuguese)
+            try assertEqual(OttoLanguage.detect(preferredLanguages: ["pt"]), .portuguese)
+            try assertEqual(OttoLanguage.detect(preferredLanguages: ["en-US", "pt-BR"]), .english)
+            try assertEqual(OttoLanguage.detect(preferredLanguages: ["es-ES"]), .english)
+            try assertEqual(OttoLanguage.detect(preferredLanguages: []), .english)
+        }
+
+        expect("OttoStrings provides plain PT-BR and EN copy without Unix jargon") {
+            let pt = OttoStrings(language: .portuguese)
+            let en = OttoStrings(language: .english)
+
+            try assertEqual(pt.subtitleClosedApp, "App já fechado")
+            try assertEqual(en.subtitleClosedApp, "App closed")
+            try assertEqual(pt.subtitleBackground, "Em 2º plano")
+            try assertEqual(en.subtitleBackground, "In background")
+            try assertEqual(pt.terminateAllButton(count: 1), "Encerrar")
+            try assertEqual(pt.terminateAllButton(count: 3), "Encerrar todos (3)")
+            try assertEqual(en.terminateAllButton(count: 1), "Quit")
+            try assertEqual(en.terminateAllButton(count: 3), "Quit all (3)")
+            try assertEqual(pt.freedFeedback(cpuPercent: 12, memoryText: "240 MB"), "Liberados 12% de CPU · 240 MB")
+            try assertEqual(en.freedFeedback(cpuPercent: 12, memoryText: "240 MB"), "Freed 12% CPU · 240 MB")
+            try assertFalse(pt.explanation(name: "OpenBot", kind: .closedAppResidual, processCount: 2).lowercased().contains("órfã"))
+            try assertFalse(en.explanation(name: "OpenBot", kind: .closedAppResidual, processCount: 2).lowercased().contains("orphan"))
+        }
+
+        expect("flags closed OpenBot residual after 2 polls with localized copy and notifies once after 20s") {
             let suiteName = "test.otto.\(UUID().uuidString)"
             let suite = UserDefaults(suiteName: suiteName)!
             defer { suite.removePersistentDomain(forName: suiteName) }
 
-            let detector = BottleneckDetector(leaveAloneStore: LeaveAloneStore(defaults: suite), bundleExists: { _ in false })
+            let detectorPT = BottleneckDetector(leaveAloneStore: LeaveAloneStore(defaults: suite), bundleExists: { _ in false }, language: .portuguese)
+            let detectorEN = BottleneckDetector(leaveAloneStore: LeaveAloneStore(defaults: suite), bundleExists: { _ in false }, language: .english)
             let t0 = Date(timeIntervalSince1970: 1_700_000_000)
 
             let openBotSamples = [
@@ -188,10 +216,10 @@ struct OttoTestsMain {
                 ProcessSample(pid: 54723, ppid: 1, uid: 501, executablePath: "/var/folders/x/T/AppTranslocation/1/d/OpenBot.app/Contents/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler", processName: "chrome_crashpad_handler", cpuPercent: 100.0, memoryMB: 14.0, startTime: t0.addingTimeInterval(-3600))
             ]
 
-            let out1 = detector.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0)
+            let out1 = detectorPT.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0)
             try assertEqual(out1.snapshot.groups.count, 0)
 
-            let out2 = detector.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(5))
+            let out2 = detectorPT.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(5))
             try assertEqual(out2.snapshot.groups.count, 1)
             try assertEqual(out2.snapshot.groups[0].displayName, "OpenBot")
             try assertEqual(out2.snapshot.groups[0].kind, .closedAppResidual)
@@ -199,9 +227,14 @@ struct OttoTestsMain {
             try assertFalse(out2.snapshot.groups[0].explanation.lowercased().contains("órfã"))
             try assertEqual(out2.newlyNotifiableGroups.count, 0)
 
-            let out3 = detector.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(21))
+            _ = detectorEN.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0)
+            let outEN = detectorEN.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(5))
+            try assertEqual(outEN.snapshot.groups.count, 1)
+            try assertEqual(outEN.snapshot.groups[0].subtitle, "App closed")
+
+            let out3 = detectorPT.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(21))
             try assertEqual(out3.newlyNotifiableGroups.count, 1)
-            let out4 = detector.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(26))
+            let out4 = detectorPT.evaluate(samples: openBotSamples, runningApps: [], logicalCores: 8, now: t0.addingTimeInterval(26))
             try assertEqual(out4.newlyNotifiableGroups.count, 0)
         }
 
@@ -318,7 +351,7 @@ struct OttoTestsMain {
 
             let terminator = ProcessTerminator(
                 gracePeriodNanoseconds: 10_000_000,
-                identityVerifier: { _, _, expectedStart in expectedStart == 9_999_999_999 },
+                identityVerifier: { _, _, expectedStart, _ in expectedStart == 9_999_999_999 },
                 signalSender: { pid, _ in log.record(pid); return 0 },
                 livenessChecker: { _ in true }
             )
@@ -328,12 +361,46 @@ struct OttoTestsMain {
             try assertEqual(res.skippedPIDs, [4242])
         }
 
+        await expectAsync("security: ProcessTerminator aborts Stage 2 SIGKILL if PID identity changes after SIGTERM (Stage 2 TOCTOU)") {
+            final class Stage2Recorder: @unchecked Sendable {
+                private let lock = NSLock()
+                var verifyCalls = 0
+                var signals: [Int32] = []
+                func nextVerify() -> Bool {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    verifyCalls += 1
+                    return verifyCalls == 1 // Passes Stage 1, fails Stage 2 (PID reused)
+                }
+                func record(signal: Int32) {
+                    lock.lock(); signals.append(signal); lock.unlock()
+                }
+            }
+            let rec = Stage2Recorder()
+            let sample = ProcessSample(pid: 4244, ppid: 1, uid: getuid(), executablePath: "/Applications/Old.app/Contents/MacOS/Old", processName: "Old", cpuPercent: 60, memoryMB: 90, startTime: Date(timeIntervalSince1970: 1_700_000_000), startTimeSeconds: 1_700_000_000, startTimeMicroseconds: 123_456)
+            let group = BottleneckGroup(id: "app:old2", displayName: "Old", outerBundlePath: "/Applications/Old.app", kind: .closedAppResidual, totalCPUPercent: 60, totalMemoryMB: 90, processes: [sample], oldestStartTime: sample.startTime, subtitle: "App closed", explanation: "Closed")
+
+            let terminator = ProcessTerminator(
+                gracePeriodNanoseconds: 10_000_000,
+                identityVerifier: { _, _, _, expectedUsec in
+                    guard expectedUsec == 123_456 else { return false }
+                    return rec.nextVerify()
+                },
+                signalSender: { _, sig in rec.record(signal: sig); return 0 },
+                livenessChecker: { _ in true }
+            )
+            let res = await terminator.terminate(groups: [group])
+            try assertEqual(rec.signals, [SIGTERM])
+            try assertEqual(res.terminatedPIDs.count, 0)
+            try assertEqual(res.skippedPIDs, [4244])
+        }
+
         await expectAsync("ProcessTerminator counts only actually cleaned PIDs when signal fails with EPERM") {
             let sample = ProcessSample(pid: 4243, ppid: 1, uid: getuid(), executablePath: "/Applications/Locked.app/Locked", processName: "Locked", cpuPercent: 40, memoryMB: 120, startTime: Date())
             let group = BottleneckGroup(id: "app:locked", displayName: "Locked", outerBundlePath: nil, kind: .closedAppResidual, totalCPUPercent: 40, totalMemoryMB: 120, processes: [sample], oldestStartTime: Date(), subtitle: "App já fechado", explanation: "ok")
             let terminator = ProcessTerminator(
                 gracePeriodNanoseconds: 10_000_000,
-                identityVerifier: { _, _, _ in true },
+                identityVerifier: { _, _, _, _ in true },
                 signalSender: { _, _ in errno = EPERM; return -1 },
                 livenessChecker: { _ in true }
             )
@@ -376,7 +443,7 @@ struct OttoTestsMain {
 
             let fakeDeadPID: Int32 = 999_991
             let deadSample = ProcessSample(pid: fakeDeadPID, ppid: 1, uid: getuid(), executablePath: "/tmp/Stuck.app/Contents/MacOS/Gone", processName: "Gone", cpuPercent: 20.0, memoryMB: 10.0, startTime: Date())
-            let stuckSample = ProcessSample(pid: stuckPID, ppid: liveStuck.ppid, uid: liveStuck.uid, executablePath: liveStuck.executablePath, processName: liveStuck.processName, cpuPercent: 100.0, memoryMB: 25.0, startTime: liveStuck.startTime, startTimeSeconds: liveStuck.startTimeSeconds)
+            let stuckSample = ProcessSample(pid: stuckPID, ppid: liveStuck.ppid, uid: liveStuck.uid, executablePath: liveStuck.executablePath, processName: liveStuck.processName, cpuPercent: 100.0, memoryMB: 25.0, startTime: liveStuck.startTime, startTimeSeconds: liveStuck.startTimeSeconds, startTimeMicroseconds: liveStuck.startTimeMicroseconds)
             let group = BottleneckGroup(id: "app:stuck", displayName: "Stuck", outerBundlePath: appRoot, kind: .closedAppResidual, totalCPUPercent: 120.0, totalMemoryMB: 35.0, processes: [stuckSample, deadSample], oldestStartTime: liveStuck.startTime, subtitle: "App já fechado", explanation: "Teste")
 
             let terminator = ProcessTerminator(gracePeriodNanoseconds: 250_000_000)
@@ -445,7 +512,7 @@ struct OttoTestsMain {
                 throw TestFailure(description: "Expected live detector to catch \(expectedAppName), got \(eval2.snapshot.groups.map(\.displayName))")
             }
             try assertEqual(caught.kind, .closedAppResidual)
-            try assertEqual(caught.subtitle, "App já fechado")
+            try assertEqual(caught.subtitle, OttoStrings.current.subtitleClosedApp)
             try assertTrue(caught.totalCPUPercent >= 5.0)
 
             let cleanup = await ProcessTerminator(gracePeriodNanoseconds: 200_000_000).terminate(groups: [caught])

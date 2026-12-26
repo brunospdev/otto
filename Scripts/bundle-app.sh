@@ -7,6 +7,26 @@ cd "$ROOT_DIR"
 
 APP_NAME="Otto"
 BUNDLE_ID="io.github.brunospdev.otto"
+APP_VERSION="1.0.0"
+DO_INSTALL=1
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --no-install)
+            DO_INSTALL=0
+            shift
+            ;;
+        --version)
+            APP_VERSION="$2"
+            shift 2
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
@@ -140,7 +160,12 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>pt-BR</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>pt-BR</string>
+    </array>
     <key>CFBundleDisplayName</key>
     <string>${APP_NAME}</string>
     <key>CFBundleExecutable</key>
@@ -158,7 +183,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSApplicationCategoryType</key>
@@ -179,6 +204,12 @@ printf "APPL????" > "$CONTENTS_DIR/PkgInfo"
 
 echo "==> Signing ${APP_NAME}.app with Hardened Runtime (ad-hoc)..."
 codesign --force --deep --options runtime --sign - "$APP_BUNDLE"
+codesign --verify --deep --strict "$APP_BUNDLE"
+
+if [[ "$DO_INSTALL" -eq 0 ]]; then
+    echo "==> Built and verified (no-install): ${APP_BUNDLE}"
+    exit 0
+fi
 
 if [[ -w "/Applications" ]]; then
     TARGET_DIR="/Applications"

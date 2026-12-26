@@ -1,0 +1,52 @@
+name: Release
+
+permissions:
+  contents: write
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify zero shell execution in production targets
+        run: |
+          ! grep -rnE "NSTask|Process\(\)|/bin/sh|posix_spawn|Darwin\.system\(|[^.]system\(" Sources/
+
+      - name: Run OttoTests
+        run: swift run OttoTests
+
+      - name: Build and bundle Otto.app
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ./Scripts/bundle-app.sh --no-install --version "$VERSION"
+          ditto -c -k --sequesterRsrc --keepParent dist/Otto.app dist/Otto.zip
+          (cd dist && shasum -a 256 Otto.zip > Otto.zip.sha256)
+          cat dist/Otto.zip.sha256
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA256="$(awk '{print $1}' dist/Otto.zip.sha256)"
+          {
+            echo "### Download & Install"
+            echo ""
+            echo "- **Homebrew Cask:** \`brew install --cask brunospdev/tap/otto\`"
+            echo "- **Direct download:** Unzip \`Otto.zip\` and move \`Otto.app\` to \`/Applications\`."
+            echo ""
+            echo "**SHA-256 (\`Otto.zip\`):** \`${SHA256}\`"
+            echo ""
+            echo "> Note: Otto is ad-hoc signed with Hardened Runtime (not Apple-notarized yet). On first launch, right-click \`Otto.app\` -> **Open**, or run \`xattr -dr com.apple.quarantine /Applications/Otto.app\`."
+          } > dist/release-notes.md
+          gh release create "$GITHUB_REF_NAME" \
+            dist/Otto.zip \
+            dist/Otto.zip.sha256 \
+            --title "Otto $GITHUB_REF_NAME" \
+            --notes-file dist/release-notes.md

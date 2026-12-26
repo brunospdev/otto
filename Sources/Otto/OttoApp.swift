@@ -120,8 +120,6 @@ final class OttoAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate 
         button.title = ""
         button.image = image
         button.imagePosition = .imageOnly
-        button.toolTip = state.count == 0
-            ? "Otto — Nada pesando em 2º plano"
-            : "Otto — \(state.count) app(s) pesando em 2º plano"
+        button.toolTip = OttoStrings.current.statusTooltip(count: state.count)
     }
 }

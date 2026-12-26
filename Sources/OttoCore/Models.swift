@@ -10,6 +10,7 @@ public struct ProcessSample: Sendable, Equatable {
     public let memoryMB: Double
     public let startTime: Date
     public let startTimeSeconds: Int64
+    public let startTimeMicroseconds: Int64
 
     public init(
         pid: Int32,
@@ -20,7 +21,8 @@ public struct ProcessSample: Sendable, Equatable {
         cpuPercent: Double,
         memoryMB: Double,
         startTime: Date,
-        startTimeSeconds: Int64? = nil
+        startTimeSeconds: Int64? = nil,
+        startTimeMicroseconds: Int64 = 0
     ) {
         self.pid = pid
         self.ppid = ppid
@@ -31,6 +33,7 @@ public struct ProcessSample: Sendable, Equatable {
         self.memoryMB = memoryMB
         self.startTime = startTime
         self.startTimeSeconds = startTimeSeconds ?? Int64(startTime.timeIntervalSince1970)
+        self.startTimeMicroseconds = startTimeMicroseconds
     }
 }
 

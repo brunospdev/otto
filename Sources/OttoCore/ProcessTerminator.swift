@@ -2,7 +2,12 @@ import Darwin
 import Foundation
 
 public struct ProcessTerminator: Sendable {
-    public typealias IdentityVerifier = @Sendable (_ pid: Int32, _ expectedUID: uid_t, _ expectedStartTimeSeconds: Int64) -> Bool
+    public typealias IdentityVerifier = @Sendable (
+        _ pid: Int32,
+        _ expectedUID: uid_t,
+        _ expectedStartTimeSeconds: Int64,
+        _ expectedStartTimeMicroseconds: Int64
+    ) -> Bool
 
     public let gracePeriodNanoseconds: UInt64
     private let identityVerifier: IdentityVerifier
@@ -11,7 +16,14 @@ public struct ProcessTerminator: Sendable {
 
     public init(
         gracePeriodNanoseconds: UInt64 = 1_200_000_000,
-        identityVerifier: @escaping IdentityVerifier = { ProcessTerminator.verifyLiveProcessIdentity(pid: $0, expectedUID: $1, expectedStartTimeSeconds: $2) },
+        identityVerifier: @escaping IdentityVerifier = {
+            ProcessTerminator.verifyLiveProcessIdentity(
+                pid: $0,
+                expectedUID: $1,
+                expectedStartTimeSeconds: $2,
+                expectedStartTimeMicroseconds: $3
+            )
+        },
         signalSender: @escaping @Sendable (Int32, Int32) -> Int32 = { Darwin.kill($0, $1) },
         livenessChecker: @escaping @Sendable (Int32) -> Bool = { ProcessTerminator.isStillAlive(pid: $0) }
     ) {
@@ -43,9 +55,9 @@ public struct ProcessTerminator: Sendable {
         var cleanedPIDs: Set<Int32> = []
         var skippedPIDs: Set<Int32> = []
 
-        // Stage 1: Verify exact process identity (UID + startTime + non-system path) before SIGTERM
+        // Stage 1: Verify exact process identity (UID + startTime sec/usec + non-system path) before SIGTERM
         for (pid, sample) in targetSamples {
-            guard identityVerifier(pid, sample.uid, sample.startTimeSeconds) else {
+            guard identityVerifier(pid, sample.uid, sample.startTimeSeconds, sample.startTimeMicroseconds) else {
                 skippedPIDs.insert(pid)
                 continue
             }
@@ -68,7 +80,7 @@ public struct ProcessTerminator: Sendable {
                     cleanedPIDs.insert(pid)
                     continue
                 }
-                guard identityVerifier(pid, sample.uid, sample.startTimeSeconds) else {
+                guard identityVerifier(pid, sample.uid, sample.startTimeSeconds, sample.startTimeMicroseconds) else {
                     skippedPIDs.insert(pid)
                     continue
                 }
@@ -95,7 +107,8 @@ public struct ProcessTerminator: Sendable {
     public static func verifyLiveProcessIdentity(
         pid: Int32,
         expectedUID: uid_t,
-        expectedStartTimeSeconds: Int64
+        expectedStartTimeSeconds: Int64,
+        expectedStartTimeMicroseconds: Int64 = 0
     ) -> Bool {
         var bsdInfo = proc_bsdinfo()
         let bsdSize = Int32(MemoryLayout<proc_bsdinfo>.stride)
@@ -105,6 +118,7 @@ public struct ProcessTerminator: Sendable {
         guard got == bsdSize else { return false }
         guard bsdInfo.pbi_uid == expectedUID else { return false }
         guard Int64(bsdInfo.pbi_start_tvsec) == expectedStartTimeSeconds else { return false }
+        guard Int64(bsdInfo.pbi_start_tvusec) == expectedStartTimeMicroseconds else { return false }
 
         let livePath = LibprocSampler.processExecutablePath(pid: pid)
         if !livePath.isEmpty {

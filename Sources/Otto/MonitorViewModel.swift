@@ -36,6 +36,7 @@ final class MonitorViewModel: NSObject, ObservableObject {
     private let leaveAloneStore = LeaveAloneStore()
     private let detector: BottleneckDetector
     private let terminator = ProcessTerminator()
+    private let strings = OttoStrings.current
     private let logicalCores: Int
 
     private var pollTimer: Timer?
@@ -277,13 +278,9 @@ final class MonitorViewModel: NSObject, ObservableObject {
             let mem = formatMemory(result.freedMemoryMB)
             let macCap = Double(max(1, logicalCores)) * 100.0
             let pct = Int(((result.freedCPUPercent / macCap) * 100.0).rounded())
-            if pct > 0 {
-                lastFeedbackMessage = "Liberados \(pct)% de CPU · \(mem)"
-            } else {
-                lastFeedbackMessage = "Liberados \(mem) de memória"
-            }
+            lastFeedbackMessage = strings.freedFeedback(cpuPercent: pct, memoryText: mem)
         } else if !result.skippedPIDs.isEmpty {
-            lastFeedbackMessage = "Não foi possível encerrar (permissão ou processo recriado)."
+            lastFeedbackMessage = strings.cleanupFailedFeedback
         }
 
         Task { @MainActor in
@@ -344,7 +341,7 @@ final class MonitorViewModel: NSObject, ObservableObject {
 
         let terminateAction = UNNotificationAction(
             identifier: Self.terminateActionID,
-            title: "Encerrar agora",
+            title: strings.notificationTerminateAction,
             options: [.destructive]
         )
         let category = UNNotificationCategory(
@@ -369,8 +366,8 @@ final class MonitorViewModel: NSObject, ObservableObject {
         guard hasValidAppBundleForNotifications else { return }
         let pct = macSharePercent(for: group)
         let content = UNMutableNotificationContent()
-        content.title = "\(group.displayName) pesando em 2º plano"
-        content.body = "\(pct)% do Mac · \(group.subtitle)"
+        content.title = strings.notificationTitle(appName: group.displayName)
+        content.body = strings.notificationBody(macPercent: pct, subtitle: group.subtitle)
         content.sound = .default
         content.categoryIdentifier = Self.notificationCategoryID
         content.userInfo = ["groupID": group.id]

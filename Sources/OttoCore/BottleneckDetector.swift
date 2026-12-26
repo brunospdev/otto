@@ -92,6 +92,7 @@ public final class BottleneckDetector: @unchecked Sendable {
     private let leaveAloneStore: LeaveAloneStore
     private let bundleExists: (String) -> Bool
     private let selfExecutablePath: String?
+    private let strings: OttoStrings
     private var historyByGroup: [String: GroupHistory] = [:]
 
     public var notificationCPUThreshold: Double = 50.0
@@ -100,11 +101,13 @@ public final class BottleneckDetector: @unchecked Sendable {
     public init(
         leaveAloneStore: LeaveAloneStore,
         bundleExists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
-        selfExecutablePath: String? = Bundle.main.executablePath
+        selfExecutablePath: String? = Bundle.main.executablePath,
+        language: OttoLanguage = .current
     ) {
         self.leaveAloneStore = leaveAloneStore
         self.bundleExists = bundleExists
         self.selfExecutablePath = selfExecutablePath
+        self.strings = OttoStrings(language: language)
     }
 
     public func evaluate(
@@ -264,8 +267,8 @@ public final class BottleneckDetector: @unchecked Sendable {
             }
 
             let count = sortedProcs.count
-            let subtitle = kind == .closedAppResidual ? "App já fechado" : "Em 2º plano"
-            let explanation = Self.buildExplanation(
+            let subtitle = kind == .closedAppResidual ? strings.subtitleClosedApp : strings.subtitleBackground
+            let explanation = strings.explanation(
                 name: origin.displayName,
                 kind: kind,
                 processCount: count
@@ -317,20 +320,6 @@ public final class BottleneckDetector: @unchecked Sendable {
         )
 
         return EvaluationOutput(snapshot: snapshot, newlyNotifiableGroups: newlyNotifiable)
-    }
-
-    private static func buildExplanation(
-        name: String,
-        kind: BottleneckKind,
-        processCount: Int
-    ) -> String {
-        switch kind {
-        case .closedAppResidual:
-            let suffix = processCount == 1 ? "1 processo continuou ativo" : "\(processCount) processos continuaram ativos"
-            return "O \(name) já foi fechado, mas \(suffix) em segundo plano."
-        case .windowlessBackground:
-            return "O \(name) está rodando em segundo plano sem janela aberta."
-        }
     }
 
     private static func normalizePath(_ path: String) -> String {
