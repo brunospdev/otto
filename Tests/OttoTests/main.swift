@@ -118,6 +118,27 @@ struct OttoTestsMain {
             try assertEqual(traversed.isSystemImmutable, true)
         }
 
+        expect("security: BundlePathResolver blocks case-insensitive APFS system paths and /var/db") {
+            let lowerSystem = BundlePathResolver.resolve(
+                executablePath: "/system/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+                fallbackName: "Finder",
+                selfExecutablePath: nil
+            )
+            let upperUsr = BundlePathResolver.resolve(
+                executablePath: "/USR/bin/env",
+                fallbackName: "env",
+                selfExecutablePath: nil
+            )
+            let varDb = BundlePathResolver.resolve(
+                executablePath: "/private/var/db/helper",
+                fallbackName: "helper",
+                selfExecutablePath: nil
+            )
+            try assertEqual(lowerSystem.isSystemImmutable, true)
+            try assertEqual(upperUsr.isSystemImmutable, true)
+            try assertEqual(varDb.isSystemImmutable, true)
+        }
+
         expect("security: decodeBoundedCString safely decodes full non-NUL buffer without over-reading") {
             let fullBytes: [UInt8] = Array("ABCDEFGHIJKLMNOP".utf8)
             let decoded = fullBytes.withUnsafeBytes { LibprocSampler.decodeBoundedCString($0) }

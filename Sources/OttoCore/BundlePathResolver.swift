@@ -7,6 +7,7 @@ public enum BundlePathResolver {
         "/bin/",
         "/sbin/",
         "/Library/Apple/",
+        "/var/db/",
         "/private/var/db/"
     ]
 
@@ -66,7 +67,9 @@ public enum BundlePathResolver {
             }
             return false
         }()
-        let isSystemPath = immutableSystemPrefixes.contains { normalizedPath.hasPrefix($0) }
+        let isSystemPath = immutableSystemPrefixes.contains { prefix in
+            normalizedPath.range(of: prefix, options: [.anchored, .caseInsensitive]) != nil
+        }
 
         return ResolvedOrigin(
             groupID: groupID,
